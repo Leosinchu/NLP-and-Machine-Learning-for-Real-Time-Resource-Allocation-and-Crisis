@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>LIFELINE — Disaster Management Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg:        #0a0c0f;
+    --surface:   #111418;
+    --border:    #1e2329;
+    --accent:    #ff4444;
+    --amber:     #f59e0b;
+    --green:     #22c55e;
+    --blue:      #38bdf8;
+    --text:      #e8eaed;
+    --muted:     #6b7280;
+    --font-head: 'Syne', sans-serif;
+    --font-mono: 'DM Mono', monospace;
+    --font-body: 'DM Sans', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Scanline texture overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(255,255,255,0.012) 2px,
+      rgba(255,255,255,0.012) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1.2rem 2rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    position: sticky; top: 0; z-index: 100;
+    animation: slideDown .5s ease;
+  }
+
+  @keyframes slideDown {
+    from { transform: translateY(-100%); opacity: 0; }
+    to   { transform: translateY(0);     opacity: 1; }
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: .75rem;
+  }
+
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: grid; place-items: center;
+    font-size: 1.1rem;
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(255,68,68,.4); }
+    50%      { box-shadow: 0 0 0 8px rgba(255,68,68,0); }
+  }
+
+  .logo h1 {
+    font-family: var(--font-head);
+    font-weight: 800;
+    font-size: 1.4rem;
+    letter-spacing: .05em;
+  }
+
+  .logo span { color: var(--accent); }
+
+  .status-bar {
+    display: flex; gap: 1.5rem; align-items: center;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green);
+    display: inline-block;
+    animation: blink 1.5s ease-in-out infinite;
+    margin-right: .4rem;
+  }
+
+  @keyframes blink {
+    0%,100% { opacity: 1; } 50% { opacity: .3; }
+  }
+
+  .status-text {
+    font-family: var(--font-mono);
+    font-size: .75rem;
+    color: var(--muted);
+  }
+
+  .refresh-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: .4rem 1rem;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: .75rem;
+    cursor: pointer;
+    transition: all .2s;
+  }
+  .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ── Main layout ── */
+  main { padding: 2rem; max-width: 1600px; margin: 0 auto; }
+
+  /* ── Stat cards ── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 1rem;
+    margin-bottom: 2rem;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.25rem 1.5rem;
+    position: relative;
+    overflow: hidden;
+    animation: fadeUp .5s ease both;
+    transition: border-color .2s, transform .2s;
+  }
+
+  .stat-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+
+  .stat-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--accent), transparent);
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .stat-card:nth-child(1) { animation-delay: .1s; }
+  .stat-card:nth-child(2) { animation-delay: .2s; }
+  .stat-card:nth-child(3) { animation-delay: .3s; }
+  .stat-card:nth-child(4) { animation-delay: .4s; }
+  .stat-card:nth-child(5) { animation-delay: .5s; }
+  .stat-card:nth-child(6) { animation-delay: .6s; }
+
+  .stat-label {
+    font-family: var(--font-mono);
+    font-size: .65rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    margin-bottom: .5rem;
+  }
+
+  .stat-value {
+    font-family: var(--font-head);
+    font-size: 2.4rem;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .stat-sub {
+    font-size: .75rem;
+    color: var(--muted);
+    margin-top: .4rem;
+  }
+
+  .accent { color: var(--accent); }
+  .amber  { color: var(--amber); }
+  .green  { color: var(--green); }
+  .blue   { color: var(--blue); }
+
+  /* ── Two column layout ── */
+  .dashboard-grid {
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    gap: 1.5rem;
+    margin-bottom: 1.5rem;
+  }
+
+  @media (max-width: 1100px) {
+    .dashboard-grid { grid-template-columns: 1fr; }
+  }
+
+  /* ── Panel ── */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    animation: fadeUp .5s ease .3s both;
+  }
+
+  .panel-header {
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  .panel-title {
+    font-family: var(--font-head);
+    font-weight: 700;
+    font-size: .95rem;
+    letter-spacing: .04em;
+  }
+
+  .panel-badge {
+    font-family: var(--font-mono);
+    font-size: .65rem;
+    background: rgba(255,68,68,.15);
+    color: var(--accent);
+    border: 1px solid rgba(255,68,68,.3);
+    padding: .2rem .6rem;
+    border-radius: 4px;
+  }
+
+  /* ── Map ── */
+  #map {
+    height: 420px;
+    width: 100%;
+    filter: saturate(.7) brightness(.85);
+  }
+
+  /* ── Category bars ── */
+  .cat-list { padding: 1.25rem 1.5rem; }
+
+  .cat-row {
+    display: flex; align-items: center; gap: .75rem;
+    margin-bottom: .9rem;
+  }
+
+  .cat-name {
+    font-family: var(--font-mono);
+    font-size: .75rem;
+    color: var(--muted);
+    width: 60px;
+    flex-shrink: 0;
+  }
+
+  .cat-bar-wrap {
+    flex: 1;
+    background: var(--border);
+    border-radius: 3px;
+    height: 6px;
+    overflow: hidden;
+  }
+
+  .cat-bar {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 1s ease;
+  }
+
+  .cat-count {
+    font-family: var(--font-mono);
+    font-size: .75rem;
+    width: 20px;
+    text-align: right;
+  }
+
+  /* ── Reports table ── */
+  .reports-panel { animation-delay: .4s; }
+
+  .table-wrap { overflow-x: auto; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .8rem;
+  }
+
+  thead th {
+    font-family: var(--font-mono);
+    font-size: .65rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    padding: .75rem 1rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,.02);
+  }
+
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background .15s;
+  }
+
+  tbody tr:hover { background: rgba(255,255,255,.03); }
+
+  tbody td {
+    padding: .7rem 1rem;
+    vertical-align: middle;
+  }
+
+  .priority-badge {
+    font-family: var(--font-mono);
+    font-size: .65rem;
+    font-weight: 500;
+    padding: .2rem .5rem;
+    border-radius: 4px;
+    display: inline-block;
+  }
+
+  .p5 { background: rgba(255,68,68,.2);  color: #ff6b6b; border: 1px solid rgba(255,68,68,.4); }
+  .p4 { background: rgba(245,158,11,.2); color: #fbbf24; border: 1px solid rgba(245,158,11,.4); }
+  .p3 { background: rgba(56,189,248,.2); color: #7dd3fc; border: 1px solid rgba(56,189,248,.4); }
+  .p2 { background: rgba(107,114,128,.2);color: #9ca3af; border: 1px solid rgba(107,114,128,.4); }
+  .p1 { background: rgba(107,114,128,.1);color: #6b7280; border: 1px solid rgba(107,114,128,.3); }
+
+  .cat-tag {
+    font-size: .68rem;
+    font-family: var(--font-mono);
+    padding: .15rem .45rem;
+    border-radius: 3px;
+    background: rgba(56,189,248,.1);
+    color: var(--blue);
+    border: 1px solid rgba(56,189,248,.2);
+  }
+
+  .report-text {
+    max-width: 320px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+    font-size: .78rem;
+  }
+
+  .loc-text {
+    font-family: var(--font-mono);
+    font-size: .7rem;
+    color: var(--green);
+  }
+
+  /* ── Submit form ── */
+  .form-panel { animation-delay: .5s; }
+
+  .form-body { padding: 1.25rem 1.5rem; }
+
+  .form-group { margin-bottom: 1rem; }
+
+  label {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: .68rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    margin-bottom: .4rem;
+  }
+
+  input, select, textarea {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: .6rem .9rem;
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: .85rem;
+    transition: border-color .2s;
+    outline: none;
+  }
+
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+  }
+
+  textarea { resize: vertical; min-height: 90px; }
+
+  select option { background: var(--surface); }
+
+  .submit-btn {
+    width: 100%;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: .75rem;
+    font-family: var(--font-head);
+    font-size: .9rem;
+    font-weight: 700;
+    letter-spacing: .05em;
+    cursor: pointer;
+    transition: background .2s, transform .1s;
+    margin-top: .5rem;
+  }
+
+  .submit-btn:hover  { background: #ff2222; }
+  .submit-btn:active { transform: scale(.98); }
+
+  .form-msg {
+    font-family: var(--font-mono);
+    font-size: .75rem;
+    margin-top: .75rem;
+    padding: .5rem .75rem;
+    border-radius: 6px;
+    display: none;
+  }
+
+  .form-msg.success { background: rgba(34,197,94,.1); color: var(--green); border: 1px solid rgba(34,197,94,.3); display: block; }
+  .form-msg.error   { background: rgba(255,68,68,.1);  color: var(--accent); border: 1px solid rgba(255,68,68,.3);  display: block; }
+
+  /* ── Bottom grid ── */
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    gap: 1.5rem;
+  }
+
+  @media (max-width: 1100px) {
+    .bottom-grid { grid-template-columns: 1fr; }
+  }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ── Empty state ── */
+  .empty {
+    text-align: center;
+    padding: 3rem;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: .8rem;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">🚨</div>
+    <h1>LIFE<span>LINE</span></h1>
+  </div>
+  <div class="status-bar">
+    <span class="status-text"><span class="status-dot"></span>SYSTEM LIVE</span>
+    <span class="status-text" id="clock">--:--:--</span>
+    <button class="refresh-btn" onclick="loadAll()">↺ REFRESH</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- Stat Cards -->
+  <div class="stats-grid" id="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Total Reports</div>
+      <div class="stat-value accent" id="s-total">—</div>
+      <div class="stat-sub">Ingested reports</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Unresolved</div>
+      <div class="stat-value amber" id="s-unresolved">—</div>
+      <div class="stat-sub">Needs action</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Resolved</div>
+      <div class="stat-value green" id="s-resolved">—</div>
+      <div class="stat-sub">Handled</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Active Events</div>
+      <div class="stat-value blue" id="s-events">—</div>
+      <div class="stat-sub">Ongoing disasters</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Rescue</div>
+      <div class="stat-value accent" id="s-rescue">—</div>
+      <div class="stat-sub">Rescue reports</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Medical</div>
+      <div class="stat-value amber" id="s-medical">—</div>
+      <div class="stat-sub">Medical reports</div>
+    </div>
+  </div>
+
+  <!-- Map + Category Breakdown -->
+  <div class="dashboard-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">📍 Crisis Map</span>
+        <span class="panel-badge">LIVE</span>
+      </div>
+      <div id="map"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">📊 By Category</span>
+      </div>
+      <div class="cat-list" id="cat-list"></div>
+    </div>
+  </div>
+
+  <!-- Reports Table + Submit Form -->
+  <div class="bottom-grid">
+    <div class="panel reports-panel">
+      <div class="panel-header">
+        <span class="panel-title">📋 All Reports</span>
+        <span class="panel-badge" id="report-count">0 RECORDS</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Priority</th>
+              <th>Category</th>
+              <th>Location</th>
+              <th>Report Text</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="reports-body">
+            <tr><td colspan="6" class="empty">Loading reports…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel form-panel">
+      <div class="panel-header">
+        <span class="panel-title">➕ Submit New Report</span>
+      </div>
+      <div class="form-body">
+        <div class="form-group">
+          <label>Report Text *</label>
+          <textarea id="f-text" placeholder="Describe the disaster situation…"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Source</label>
+          <select id="f-source">
+            <option>Twitter</option>
+            <option>News</option>
+            <option>Field Agent</option>
+            <option>Hotline</option>
+            <option>CSV</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Disaster Event ID</label>
+          <input type="number" id="f-event" placeholder="e.g. 1" value="1"/>
+        </div>
+        <button class="submit-btn" onclick="submitReport()">SUBMIT REPORT</button>
+        <div class="form-msg" id="form-msg"></div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+const API = 'http://localhost:5000/api';
+
+// ── Clock ──────────────────────────────────────────────────────────────────
+function updateClock() {
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString();
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Map ────────────────────────────────────────────────────────────────────
+const map = L.map('map').setView([26.0, 91.7], 7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap'
+}).addTo(map);
+
+// Default sample pins (real coords for seeded locations)
+const DEFAULT_PINS = [
+  { lat: 26.1445, lng: 91.7362, label: 'Guwahati Flood Zone', cat: 'Rescue', p: 5 },
+  { lat: 24.8170, lng: 93.9368, label: 'Noney District', cat: 'Rescue', p: 4 },
+  { lat: 24.8050, lng: 93.9500, label: 'Tupul Landslide', cat: 'Rescue', p: 5 },
+];
+
+function pinColor(p) {
+  if (p >= 5) return '#ff4444';
+  if (p === 4) return '#f59e0b';
+  if (p === 3) return '#38bdf8';
+  return '#6b7280';
+}
+
+function addMarkers(pins) {
+  pins.forEach(p => {
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="
+        width:14px;height:14px;border-radius:50%;
+        background:${pinColor(p.p)};
+        border:2px solid #fff;
+        box-shadow:0 0 6px ${pinColor(p.p)};
+      "></div>`,
+      iconSize: [14, 14],
+    });
+    L.marker([p.lat, p.lng], { icon })
+      .addTo(map)
+      .bindPopup(`<b>${p.label}</b><br>Category: ${p.cat}<br>Priority: ${p.p}/5`);
+  });
+}
+
+addMarkers(DEFAULT_PINS);
+
+// ── Stats ──────────────────────────────────────────────────────────────────
+const CAT_COLORS = {
+  Rescue:'#ff4444', Medical:'#f59e0b', Water:'#38bdf8',
+  Food:'#22c55e', Shelter:'#a78bfa', Other:'#6b7280'
+};
+
+async function loadStats() {
+  try {
+    const r = await fetch(`${API}/stats`);
+    const d = await r.json();
+
+    document.getElementById('s-total').textContent     = d.total_reports ?? 0;
+    document.getElementById('s-unresolved').textContent= d.unresolved    ?? 0;
+    document.getElementById('s-resolved').textContent  = d.resolved      ?? 0;
+    document.getElementById('s-events').textContent    = d.active_events ?? 0;
+    document.getElementById('s-rescue').textContent    = d.by_category?.Rescue  ?? 0;
+    document.getElementById('s-medical').textContent   = d.by_category?.Medical ?? 0;
+
+    // Category bars
+    const total = d.total_reports || 1;
+    const cats  = d.by_category || {};
+    const catEl = document.getElementById('cat-list');
+    catEl.innerHTML = Object.entries(cats).map(([name, count]) => `
+      <div class="cat-row">
+        <span class="cat-name">${name}</span>
+        <div class="cat-bar-wrap">
+          <div class="cat-bar" style="width:${Math.round((count/total)*100)}%;background:${CAT_COLORS[name]||'#6b7280'}"></div>
+        </div>
+        <span class="cat-count">${count}</span>
+      </div>
+    `).join('');
+  } catch(e) {
+    console.error('Stats error', e);
+  }
+}
+
+// ── Reports ────────────────────────────────────────────────────────────────
+async function loadReports() {
+  try {
+    const r = await fetch(`${API}/reports`);
+    const reports = await r.json();
+
+    document.getElementById('report-count').textContent = `${reports.length} RECORDS`;
+
+    const tbody = document.getElementById('reports-body');
+    if (!reports.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">No reports found</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = reports.map(r => `
+      <tr>
+        <td><span style="font-family:var(--font-mono);font-size:.7rem;color:var(--muted)">#${r.id}</span></td>
+        <td><span class="priority-badge p${r.priority_score||1}">P${r.priority_score||'?'}</span></td>
+        <td><span class="cat-tag">${r.category||'—'}</span></td>
+        <td><span class="loc-text">${r.extracted_location||'Unknown'}</span></td>
+        <td><div class="report-text" title="${r.raw_text}">${r.raw_text}</div></td>
+        <td><span style="font-family:var(--font-mono);font-size:.68rem;color:var(--muted)">${r.created_at||'—'}</span></td>
+      </tr>
+    `).join('');
+  } catch(e) {
+    document.getElementById('reports-body').innerHTML =
+      '<tr><td colspan="6" class="empty">Could not load reports</td></tr>';
+  }
+}
+
+// ── Submit ─────────────────────────────────────────────────────────────────
+async function submitReport() {
+  const text    = document.getElementById('f-text').value.trim();
+  const source  = document.getElementById('f-source').value;
+  const eventId = parseInt(document.getElementById('f-event').value) || 1;
+  const msgEl   = document.getElementById('form-msg');
+
+  if (!text) {
+    msgEl.className = 'form-msg error';
+    msgEl.textContent = '⚠ Please enter report text.';
+    return;
+  }
+
+  try {
+    const resp = await fetch(`${API}/reports`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw_text: text, source, event_id: eventId })
+    });
+    const data = await resp.json();
+
+    if (resp.ok) {
+      msgEl.className = 'form-msg success';
+      msgEl.textContent = `✅ Report #${data.id} submitted! Category: ${data.category} | Priority: ${data.priority_score}`;
+      document.getElementById('f-text').value = '';
+      loadAll();
+    } else {
+      throw new Error(data.error || 'Unknown error');
+    }
+  } catch(e) {
+    msgEl.className = 'form-msg error';
+    msgEl.textContent = '❌ Error: ' + e.message;
+  }
+}
+
+// ── Load all ───────────────────────────────────────────────────────────────
+function loadAll() {
+  loadStats();
+  loadReports();
+}
+
+loadAll();
+</script>
+</body>
+</html>

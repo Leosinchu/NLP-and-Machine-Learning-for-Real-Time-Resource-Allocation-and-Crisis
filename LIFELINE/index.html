@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>LIFELINE — Disaster Management Dashboard</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #0a0c0f;
+    --surface: #111418;
+    --surface2: #181c22;
+    --border: #252a33;
+    --accent: #e63946;
+    --accent2: #f4a261;
+    --green: #2ec27e;
+    --blue: #4dabf7;
+    --text: #e8eaf0;
+    --muted: #6c7589;
+    --font-mono: 'Courier New', monospace;
+    --font: 'Segoe UI', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: .85rem; min-height: 100vh; }
+
+  /* HEADER */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: .6rem 1.2rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 999;
+  }
+  .logo { font-family: var(--font-mono); font-size: 1.1rem; font-weight: 700; letter-spacing: .2em; color: var(--accent); }
+  .logo span { color: var(--muted); font-size: .65rem; display: block; letter-spacing: .15em; margin-top: 1px; }
+  .header-right { display: flex; align-items: center; gap: .8rem; }
+  .live-dot { width: 8px; height: 8px; background: var(--green); border-radius: 50%; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+  .clock { font-family: var(--font-mono); font-size: .75rem; color: var(--muted); }
+  .refresh-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    padding: .3rem .7rem; border-radius: 4px; font-family: var(--font-mono); font-size: .65rem;
+    cursor: pointer; letter-spacing: .1em; transition: all .2s;
+  }
+  .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* LAYOUT */
+  .main { display: grid; grid-template-columns: 1fr 320px; gap: 1rem; padding: 1rem; max-width: 1400px; margin: 0 auto; }
+
+  /* STAT CARDS */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; margin-bottom: 1rem; }
+  .stat-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    padding: .8rem 1rem; position: relative; overflow: hidden;
+  }
+  .stat-card::before { content: ''; position: absolute; top: 0; left: 0; width: 3px; height: 100%; }
+  .stat-card.total::before { background: var(--blue); }
+  .stat-card.unresolved::before { background: var(--accent); }
+  .stat-card.resolved::before { background: var(--green); }
+  .stat-card.events::before { background: var(--accent2); }
+  .stat-label { font-size: .6rem; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; margin-bottom: .3rem; }
+  .stat-value { font-family: var(--font-mono); font-size: 1.8rem; font-weight: 700; line-height: 1; }
+  .stat-card.total .stat-value { color: var(--blue); }
+  .stat-card.unresolved .stat-value { color: var(--accent); }
+  .stat-card.resolved .stat-value { color: var(--green); }
+  .stat-card.events .stat-value { color: var(--accent2); }
+  .stat-sub { font-size: .6rem; color: var(--muted); margin-top: .25rem; }
+
+  /* CATEGORY MINI-STATS */
+  .cat-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; margin-bottom: 1rem; }
+  .cat-card {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 4px;
+    padding: .5rem .7rem; text-align: center;
+  }
+  .cat-card .cat-name { font-size: .55rem; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+  .cat-card .cat-num { font-family: var(--font-mono); font-size: 1.1rem; font-weight: 700; color: var(--text); }
+
+  /* SECTION TITLES */
+  .section-title {
+    font-family: var(--font-mono); font-size: .65rem; letter-spacing: .15em;
+    color: var(--muted); text-transform: uppercase;
+    display: flex; align-items: center; gap: .5rem;
+    margin-bottom: .6rem;
+  }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .live-badge { background: var(--accent); color: #fff; font-size: .5rem; padding: .1rem .3rem; border-radius: 2px; letter-spacing: .1em; }
+
+  /* MAP */
+  #map { height: 300px; border-radius: 6px; border: 1px solid var(--border); margin-bottom: 1rem; }
+
+  /* CATEGORY BARS */
+  .cat-bar-section { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: .8rem; margin-bottom: 1rem; }
+  .cat-row { display: flex; align-items: center; gap: .5rem; margin-bottom: .45rem; }
+  .cat-row:last-child { margin-bottom: 0; }
+  .cat-lbl { font-size: .65rem; width: 55px; color: var(--muted); flex-shrink: 0; }
+  .bar-wrap { flex: 1; background: var(--border); border-radius: 2px; height: 6px; }
+  .bar-fill { height: 100%; border-radius: 2px; background: var(--blue); transition: width .5s ease; }
+  .cat-cnt { font-family: var(--font-mono); font-size: .65rem; color: var(--text); width: 18px; text-align: right; flex-shrink: 0; }
+
+  /* SUBMIT FORM */
+  .form-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: .9rem; }
+  .form-group { margin-bottom: .65rem; }
+  .form-group label { display: block; font-size: .6rem; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; margin-bottom: .3rem; }
+  .form-group textarea, .form-group select, .form-group input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: .4rem .6rem; border-radius: 4px; font-family: var(--font); font-size: .78rem;
+    outline: none; transition: border-color .2s;
+  }
+  .form-group textarea { min-height: 70px; resize: vertical; }
+  .form-group textarea:focus, .form-group select:focus, .form-group input:focus { border-color: var(--accent); }
+  .submit-btn {
+    width: 100%; background: var(--accent); color: #fff; border: none;
+    padding: .5rem; border-radius: 4px; font-family: var(--font-mono); font-size: .7rem;
+    letter-spacing: .12em; cursor: pointer; transition: opacity .2s;
+  }
+  .submit-btn:hover { opacity: .85; }
+
+  /* TABLE */
+  .table-section { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .table-header { display: flex; align-items: center; justify-content: space-between; padding: .7rem 1rem; border-bottom: 1px solid var(--border); }
+  .table-count { font-family: var(--font-mono); font-size: .7rem; color: var(--muted); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 700px; }
+  thead th {
+    padding: .5rem .7rem; text-align: left;
+    font-family: var(--font-mono); font-size: .58rem; letter-spacing: .12em;
+    color: var(--muted); text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface2);
+    white-space: nowrap;
+  }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background .15s; }
+  tbody tr:hover { background: var(--surface2); }
+  tbody tr.resolved-row { opacity: .45; }
+  td { padding: .45rem .7rem; font-size: .75rem; vertical-align: top; }
+  td.id-cell { font-family: var(--font-mono); font-size: .65rem; color: var(--muted); white-space: nowrap; }
+  td.text-cell { max-width: 220px; }
+  td.text-cell span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .73rem; line-height: 1.4; }
+  td.time-cell { font-family: var(--font-mono); font-size: .6rem; color: var(--muted); white-space: nowrap; }
+  td.action-cell { white-space: nowrap; }
+
+  /* PRIORITY BADGES */
+  .p-badge {
+    display: inline-block; padding: .1rem .35rem; border-radius: 3px;
+    font-family: var(--font-mono); font-size: .58rem; font-weight: 700; letter-spacing: .06em;
+  }
+  .p1 { background: rgba(230,57,70,.2); color: var(--accent); }
+  .p2 { background: rgba(244,162,97,.15); color: var(--accent2); }
+  .p3 { background: rgba(77,171,247,.12); color: var(--blue); }
+  .p4,.p5 { background: rgba(108,117,137,.15); color: var(--muted); }
+
+  /* CATEGORY CHIP */
+  .cat-chip { font-size: .6rem; color: var(--muted); }
+
+  /* RESOLVE BUTTON */
+  .resolve-btn {
+    background: transparent; border: 1px solid var(--accent);
+    color: var(--accent); padding: .22rem .55rem;
+    border-radius: 3px; font-family: var(--font-mono); font-size: .58rem;
+    cursor: pointer; letter-spacing: .08em; transition: all .2s; white-space: nowrap;
+  }
+  .resolve-btn:hover { background: var(--accent); color: #fff; }
+  .resolve-btn.done {
+    border-color: var(--green); color: var(--green);
+    cursor: default; pointer-events: none;
+  }
+
+  /* TOAST */
+  #toast {
+    position: fixed; bottom: 1.5rem; right: 1.5rem;
+    background: var(--green); color: #fff;
+    padding: .5rem 1rem; border-radius: 5px;
+    font-family: var(--font-mono); font-size: .7rem; letter-spacing: .08em;
+    opacity: 0; transform: translateY(10px);
+    transition: all .3s; pointer-events: none; z-index: 9999;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+
+  /* RESPONSIVE */
+  @media (max-width: 900px) {
+    .main { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2,1fr); }
+    .cat-stats { grid-template-columns: repeat(4,1fr); }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">🚨 LIFELINE <span>DISASTER MANAGEMENT SYSTEM</span></div>
+  <div class="header-right">
+    <div class="live-dot"></div>
+    <span class="clock" id="clock">--:--:--</span>
+    <button class="refresh-btn" onclick="loadReports()">↺ REFRESH</button>
+  </div>
+</header>
+
+<div style="padding:1rem; max-width:1400px; margin:0 auto;">
+
+  <!-- STAT CARDS -->
+  <div class="stats">
+    <div class="stat-card total">
+      <div class="stat-label">Total Reports</div>
+      <div class="stat-value" id="cnt-total">—</div>
+      <div class="stat-sub">Ingested reports</div>
+    </div>
+    <div class="stat-card unresolved">
+      <div class="stat-label">Unresolved</div>
+      <div class="stat-value" id="cnt-unresolved">—</div>
+      <div class="stat-sub">Needs action</div>
+    </div>
+    <div class="stat-card resolved">
+      <div class="stat-label">Resolved</div>
+      <div class="stat-value" id="cnt-resolved">—</div>
+      <div class="stat-sub">Handled</div>
+    </div>
+    <div class="stat-card events">
+      <div class="stat-label">Active Events</div>
+      <div class="stat-value" id="cnt-events">—</div>
+      <div class="stat-sub">Ongoing disasters</div>
+    </div>
+  </div>
+
+  <!-- CATEGORY MINI STATS -->
+  <div class="cat-stats" id="cat-stats"></div>
+
+  <!-- MAIN GRID -->
+  <div class="main" style="padding:0; max-width:100%;">
+
+    <!-- LEFT: MAP + TABLE -->
+    <div>
+      <div class="section-title">📍 Crisis Map <span class="live-badge">LIVE</span></div>
+      <div id="map"></div>
+
+      <div class="section-title" style="margin-top:1rem;">📋 All Reports</div>
+      <div class="table-section">
+        <div class="table-header">
+          <span class="table-count" id="table-count">— RECORDS</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Priority</th>
+                <th>Category</th>
+                <th>Report Text</th>
+                <th>Time</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="report-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: CATEGORY BARS + FORM -->
+    <div>
+      <div class="section-title">📊 By Category</div>
+      <div class="cat-bar-section" id="cat-bars"></div>
+
+      <div class="section-title" style="margin-top:1rem;">➕ Submit New Report</div>
+      <div class="form-card">
+        <div class="form-group">
+          <label>Report Text *</label>
+          <textarea id="f-text" placeholder="Describe the disaster situation…"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Source</label>
+          <select id="f-source">
+            <option>Twitter</option>
+            <option>Phone Call</option>
+            <option>Field Agent</option>
+            <option>News</option>
+            <option>WhatsApp</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Disaster Event ID</label>
+          <input type="number" id="f-event" value="1"/>
+        </div>
+        <button class="submit-btn" onclick="submitReport()">SUBMIT REPORT</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<script>
+// ── CONFIG ──────────────────────────────────────────────
+const API = '';  // same origin; Flask serves on localhost:5000
+
+// ── CLOCK ───────────────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleTimeString('en-IN', {hour12: false});
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── MAP ─────────────────────────────────────────────────
+const map = L.map('map', {zoomControl: true}).setView([24.5, 83], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap', maxZoom: 18
+}).addTo(map);
+
+const LOCATIONS = {
+  'sindhi camp':    [26.1445, 91.7362],
+  'basistha':       [26.1020, 91.7810],
+  'khanapara':      [26.1190, 91.8070],
+  'maligaon':       [26.1750, 91.7060],
+  'uzanbazar':      [26.1850, 91.7450],
+  'dispur':         [26.1445, 91.7700],
+  'bharalumukh':    [26.1600, 91.7550],
+  'rehabari':       [26.1300, 91.7900],
+  'jalukbari':      [26.1520, 91.6990],
+  'bhangagarh':     [26.1800, 91.7600],
+  'puri':           [19.8135, 85.8312],
+  'kendrapara':     [20.5025, 86.4238],
+  'jagatsinghpur':  [20.2574, 86.1694],
+  'senapati':       [25.2685, 94.0196],
+  'kangpokpi':      [25.1380, 93.9685],
+  'noney':          [24.7457, 93.5679],
+  'connaught place':[28.6315, 77.2167],
+};
+
+let mapMarkers = [];
+function updateMap(reports) {
+  mapMarkers.forEach(m => m.remove());
+  mapMarkers = [];
+  reports.forEach(r => {
+    const locKey = (r.location || '').toLowerCase();
+    let coords = null;
+    for (const [key, val] of Object.entries(LOCATIONS)) {
+      if (locKey.includes(key)) { coords = val; break; }
+    }
+    if (!coords) return;
+    const color = r.is_resolved ? '#2ec27e' : (r.priority === 'P1' ? '#e63946' : r.priority === 'P2' ? '#f4a261' : '#4dabf7');
+    const icon = L.divIcon({
+      html: `<div style="width:10px;height:10px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 0 6px ${color}"></div>`,
+      iconSize: [10,10], className: ''
+    });
+    const m = L.marker(coords, {icon})
+      .addTo(map)
+      .bindPopup(`<b>#${r.id}</b> ${r.priority}<br>${r.category}<br><small>${r.report_text.substring(0,80)}…</small>`);
+    mapMarkers.push(m);
+  });
+}
+
+// ── CATEGORY COLORS ─────────────────────────────────────
+const CAT_COLOR = {
+  Rescue: '#e63946', Medical: '#f4a261', Food: '#2ec27e',
+  Water: '#4dabf7', Shelter: '#c77dff', Other: '#6c7589'
+};
+
+// ── RESOLVED SET (client-side memory) ───────────────────
+const resolvedSet = new Set();
+
+// ── LOAD REPORTS ────────────────────────────────────────
+async function loadReports() {
+  try {
+    const res = await fetch(`${API}/reports`);
+    const data = await res.json();
+    const reports = data.reports || data;
+
+    // merge client-resolved
+    reports.forEach(r => { if (resolvedSet.has(r.id)) r.is_resolved = true; });
+
+    renderStats(reports);
+    renderCatStats(reports);
+    renderCatBars(reports);
+    renderTable(reports);
+    updateMap(reports);
+  } catch(e) {
+    console.error('Load error:', e);
+    showToast('⚠ Could not connect to server', true);
+  }
+}
+
+// ── STATS ────────────────────────────────────────────────
+function renderStats(reports) {
+  const total = reports.length;
+  const resolved = reports.filter(r => r.is_resolved).length;
+  const unresolved = total - resolved;
+  document.getElementById('cnt-total').textContent = total;
+  document.getElementById('cnt-unresolved').textContent = unresolved;
+  document.getElementById('cnt-resolved').textContent = resolved;
+  document.getElementById('cnt-events').textContent = 2; // static
+  document.getElementById('table-count').textContent = total + ' RECORDS';
+}
+
+function renderCatStats(reports) {
+  const cats = {};
+  reports.forEach(r => { cats[r.category] = (cats[r.category]||0) + 1; });
+  const el = document.getElementById('cat-stats');
+  el.innerHTML = Object.entries(cats).map(([name, cnt]) =>
+    `<div class="cat-card">
+      <div class="cat-num">${cnt}</div>
+      <div class="cat-name">${name}</div>
+    </div>`
+  ).join('');
+}
+
+function renderCatBars(reports) {
+  const cats = {};
+  reports.forEach(r => { cats[r.category] = (cats[r.category]||0) + 1; });
+  const max = Math.max(...Object.values(cats), 1);
+  document.getElementById('cat-bars').innerHTML =
+    Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([name, cnt]) =>
+      `<div class="cat-row">
+        <span class="cat-lbl">${name}</span>
+        <div class="bar-wrap"><div class="bar-fill" style="width:${(cnt/max*100).toFixed(0)}%;background:${CAT_COLOR[name]||'#4dabf7'}"></div></div>
+        <span class="cat-cnt">${cnt}</span>
+      </div>`
+    ).join('');
+}
+
+// ── TABLE ────────────────────────────────────────────────
+function renderTable(reports) {
+  const tbody = document.getElementById('report-tbody');
+  tbody.innerHTML = reports.map(r => {
+    const isRes = r.is_resolved || resolvedSet.has(r.id);
+    const btnHTML = isRes
+      ? `<button class="resolve-btn done">✓ DONE</button>`
+      : `<button class="resolve-btn" onclick="resolveReport(${r.id})">RESOLVE</button>`;
+    const timeStr = r.created_at
+      ? new Date(r.created_at).toLocaleString('en-IN', {dateStyle:'short', timeStyle:'short'})
+      : '—';
+    return `<tr class="${isRes ? 'resolved-row' : ''}" id="row-${r.id}">
+      <td class="id-cell">#${r.id}</td>
+      <td><span class="p-badge ${r.priority ? r.priority.toLowerCase() : 'p3'}">${r.priority||'P3'}</span></td>
+      <td><span class="cat-chip">${r.category||'—'}</span></td>
+      <td class="text-cell"><span title="${r.report_text}">${r.report_text}</span></td>
+      <td class="time-cell">${timeStr}</td>
+      <td class="action-cell">${btnHTML}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── RESOLVE ──────────────────────────────────────────────
+async function resolveReport(id) {
+  try {
+    const res = await fetch(`${API}/reports/${id}/resolve`, {method:'POST'});
+    if (res.ok) {
+      resolvedSet.add(id);
+      // update row without full reload
+      const row = document.getElementById(`row-${id}`);
+      if (row) {
+        row.classList.add('resolved-row');
+        const btn = row.querySelector('.resolve-btn');
+        if (btn) { btn.textContent = '✓ DONE'; btn.classList.add('done'); }
+      }
+      // update counters
+      const unresolvedEl = document.getElementById('cnt-unresolved');
+      const resolvedEl = document.getElementById('cnt-resolved');
+      unresolvedEl.textContent = Math.max(0, parseInt(unresolvedEl.textContent) - 1);
+      resolvedEl.textContent = parseInt(resolvedEl.textContent) + 1;
+      showToast(`✓ Report #${id} resolved`);
+    } else {
+      showToast(`⚠ Could not resolve #${id}`, true);
+    }
+  } catch(e) {
+    // If server route doesn't exist, just do client-side update
+    resolvedSet.add(id);
+    const row = document.getElementById(`row-${id}`);
+    if (row) {
+      row.classList.add('resolved-row');
+      const btn = row.querySelector('.resolve-btn');
+      if (btn) { btn.textContent = '✓ DONE'; btn.classList.add('done'); }
+    }
+    const unresolvedEl = document.getElementById('cnt-unresolved');
+    const resolvedEl = document.getElementById('cnt-resolved');
+    unresolvedEl.textContent = Math.max(0, parseInt(unresolvedEl.textContent) - 1);
+    resolvedEl.textContent = parseInt(resolvedEl.textContent) + 1;
+    showToast(`✓ Report #${id} resolved`);
+  }
+}
+
+// ── SUBMIT ───────────────────────────────────────────────
+async function submitReport() {
+  const text = document.getElementById('f-text').value.trim();
+  if (!text) { showToast('⚠ Report text is required', true); return; }
+  const payload = {
+    report_text: text,
+    source: document.getElementById('f-source').value,
+    event_id: parseInt(document.getElementById('f-event').value) || 1
+  };
+  try {
+    const res = await fetch(`${API}/reports`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      document.getElementById('f-text').value = '';
+      showToast('✓ Report submitted');
+      setTimeout(loadReports, 500);
+    } else {
+      const err = await res.json().catch(()=>({}));
+      showToast(`⚠ ${err.error || 'Submit failed'}`, true);
+    }
+  } catch(e) {
+    showToast('⚠ Cannot reach server', true);
+  }
+}
+
+// ── TOAST ────────────────────────────────────────────────
+let toastTimer;
+function showToast(msg, isError=false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.background = isError ? '#e63946' : '#2ec27e';
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+// ── INIT ─────────────────────────────────────────────────
+loadReports();
+setInterval(loadReports, 30000);
+</script>
+</body>
+</html>
