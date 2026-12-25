@@ -9,7 +9,7 @@ app = Flask(__name__)
 CORS(app)
 
 # ── Database config ────────────────────────────────────────────────────────────
-POSTGRES_URL = "os.environ["DATABASE_URL"]
+POSTGRES_URL = os.environ["DATABASE_URL"]
 app.config["SQLALCHEMY_DATABASE_URI"] = POSTGRES_URL
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
