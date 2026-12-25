@@ -8,7 +8,7 @@ app = Flask(__name__)
 CORS(app)
 
 # ── Database config ────────────────────────────────────────────────────────────
-POSTGRES_URL = "postgresql://postgres:1234@localhost:5432/lifeline"
+POSTGRES_URL = "os.environ["DATABASE_URL"]"
 app.config["SQLALCHEMY_DATABASE_URI"] = POSTGRES_URL
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
