@@ -1,4 +1,5 @@
 # app.py - Lifeline Disaster Management Dashboard
+IMPORT OS
 from flask import Flask, request, jsonify, render_template
 from flask_cors import CORS
 from database import db
